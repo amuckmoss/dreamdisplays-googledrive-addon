@@ -1,0 +1,592 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.dreamdisplays.addon'
+version = '1.0.1'
+
+def addonName = 'DreamDisplays-GDrive-PlayBack-Addon'
+def addonId = 'dreamdisplays_gdrive'
+def addonVersion = '1.0.1'
+def finalBuildsDir = layout.projectDirectory.dir('FinalBuildsFor1.10.0DreamDisplays')
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+configurations {
+    fabricLoaderDep
+    mixinDep
+    slf4jDep
+}
+
+dependencies {
+    fabricLoaderDep 'net.fabricmc:fabric-loader:0.16.9'
+    mixinDep 'net.fabricmc:sponge-mixin:0.15.3+mixin.0.8.7'
+    slf4jDep 'org.slf4j:slf4j-api:2.0.13'
+
+    // Default main sourceSet compiles against Fabric 1.21.1 DreamDisplays 1.10.10
+    compileOnly files('dreamdisplays-fabric-1.21.1-1.10.10.jar')
+    compileOnly 'net.fabricmc:fabric-loader:0.16.9'
+    compileOnly 'net.fabricmc:sponge-mixin:0.15.3+mixin.0.8.7'
+    compileOnly 'org.slf4j:slf4j-api:2.0.13'
+
+    testImplementation 'org.slf4j:slf4j-api:2.0.13'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.13'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'net.fabricmc:sponge-mixin:0.15.3+mixin.0.8.7'
+    testImplementation files('dreamdisplays-fabric-1.21.1-1.10.10.jar')
+}
+
+tasks.named('compileJava', JavaCompile) {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+jar {
+    archiveBaseName.set("${addonName}-fabric-1.21.1")
+    archiveVersion.set(addonVersion)
+    from('LICENSE')
+    manifest {
+        attributes(
+            'Implementation-Title': addonName,
+            'Implementation-Version': addonVersion,
+            'Fabric-Loom-Remap': 'false'
+        )
+    }
+}
+
+// Compile-only stubs for Forge, NeoForge, Paper/Bukkit, BungeeCord, and Velocity (NEVER packaged into any JAR)
+def compilePlatformStubs = tasks.register('compilePlatformStubs', JavaCompile) {
+    source = fileTree('src/platform-stubs/java')
+    classpath = files()
+    destinationDirectory.set(layout.buildDirectory.dir('classes/platform-stubs'))
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+def makeMixinsJson = { String compatLevel ->
+    """{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.dreamdisplays.addon.gdrive.mixin",
+  "compatibilityLevel": "${compatLevel}",
+  "mixins": [
+    "MediaHostsMixin",
+    "MediaHostGuardMixin"
+  ],
+  "client": [
+    "HwAccelBackendMixin",
+    "FramePacingMixin",
+    "TimelineFollowerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
+"""
+}
+
+def allPlatformTasks = []
+
+// =========================================================================
+// 1. FABRIC BUILDS (8 Minecraft versions)
+// =========================================================================
+def fabricTargets = [
+    [mc: '1.18.2',  mcDep: '1.18.2',  javaVer: 17, ddJar: 'dreamdisplays-fabric-1.18.2-1.10.10.jar'],
+    [mc: '1.19.4',  mcDep: '1.19.4',  javaVer: 17, ddJar: 'dreamdisplays-fabric-1.19.4-1.10.10.jar'],
+    [mc: '1.20.1',  mcDep: '1.20.1',  javaVer: 17, ddJar: 'dreamdisplays-fabric-1.20.1-1.10.10.jar'],
+    [mc: '1.21.1',  mcDep: '1.21.1',  javaVer: 21, ddJar: 'dreamdisplays-fabric-1.21.1-1.10.10.jar'],
+    [mc: '1.21.11', mcDep: '1.21.11', javaVer: 21, ddJar: 'dreamdisplays-fabric-1.21.11-1.10.10.jar'],
+    [mc: '26.1.2',  mcDep: '26.1.2',  javaVer: 25, ddJar: 'dreamdisplays-fabric-26.1.2-1.10.10.jar'],
+    [mc: '26.2',    mcDep: '26.2',    javaVer: 25, ddJar: 'dreamdisplays-fabric-26.2-1.10.10.jar'],
+    [mc: '26.3',    mcDep: '~26.3-',  javaVer: 25, ddJar: 'dreamdisplays-fabric-26.3-1.10.10.jar'],
+]
+
+fabricTargets.each { t ->
+    def safeId = "fabric_${t.mc.replace('.', '_')}"
+    def classesDir = layout.buildDirectory.dir("platforms/${safeId}/classes")
+    def resDir = layout.buildDirectory.dir("platforms/${safeId}/resources")
+
+    def compileTask = tasks.register("compile_${safeId}", JavaCompile) {
+        source = fileTree('src/main/java')
+        classpath = files(t.ddJar) + configurations.fabricLoaderDep + configurations.mixinDep + configurations.slf4jDep
+        destinationDirectory.set(classesDir)
+        options.release = t.javaVer
+        options.encoding = 'UTF-8'
+    }
+
+    def resTask = tasks.register("resources_${safeId}") {
+        outputs.dir(resDir)
+        doLast {
+            def out = resDir.get().asFile
+            out.mkdirs()
+            new File(out, 'dreamdisplays_gdrive.mixins.json').setText(makeMixinsJson("JAVA_${t.javaVer}"), 'UTF-8')
+            new File(out, 'fabric.mod.json').setText("""{
+  "schemaVersion": 1,
+  "id": "${addonId}",
+  "version": "${addonVersion}",
+  "name": "${addonName}",
+  "description": "High-performance Google Drive video playback addon for DreamDisplays with multi-resolution quality selection, full timeline scrubbing, and 5-second buffer sync.",
+  "authors": [
+    "Elite Engineer"
+  ],
+  "contact": {
+    "homepage": "https://github.com/arnodoelinger/dreamdisplays"
+  },
+  "license": "LGPL-3.0",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.dreamdisplays.addon.gdrive.GoogleDriveAddonClient"
+    ],
+    "main": [
+      "com.dreamdisplays.addon.gdrive.GoogleDriveAddonCommon"
+    ]
+  },
+  "mixins": [
+    "dreamdisplays_gdrive.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15",
+    "minecraft": "${t.mcDep}",
+    "java": ">=${t.javaVer}",
+    "dreamdisplays": ">=1.10.9"
+  },
+  "icon": "assets/dreamdisplays_gdrive/icon.png"
+}
+""", 'UTF-8')
+        }
+    }
+
+    def jarTask = tasks.register("jar_${safeId}", Jar) {
+        dependsOn compileTask, resTask
+        from classesDir
+        from resDir
+        from('LICENSE')
+        from('src/main/resources') {
+            include 'assets/**'
+        }
+        destinationDirectory.set(finalBuildsDir)
+        archiveFileName.set("${addonName}-fabric-${t.mc}-${addonVersion}.jar")
+        manifest {
+            attributes(
+                'Implementation-Title': addonName,
+                'Implementation-Version': addonVersion,
+                'Fabric-Loom-Remap': 'false'
+            )
+        }
+    }
+    allPlatformTasks.add(jarTask)
+}
+
+// =========================================================================
+// 2. FORGE BUILDS (3 Minecraft versions: 1.18.2, 1.19.4, 1.20.1)
+// =========================================================================
+def forgeTargets = [
+    [mc: '1.18.2', loaderRange: '[40,)', packFormat: 9,  javaVer: 17, ddJar: 'dreamdisplays-forge-1.18.2-1.10.10.jar'],
+    [mc: '1.19.4', loaderRange: '[45,)', packFormat: 13, javaVer: 17, ddJar: 'dreamdisplays-forge-1.19.4-1.10.10.jar'],
+    [mc: '1.20.1', loaderRange: '[47,)', packFormat: 15, javaVer: 17, ddJar: 'dreamdisplays-forge-1.20.1-1.10.10.jar'],
+]
+
+forgeTargets.each { t ->
+    def safeId = "forge_${t.mc.replace('.', '_')}"
+    def classesDir = layout.buildDirectory.dir("platforms/${safeId}/classes")
+    def resDir = layout.buildDirectory.dir("platforms/${safeId}/resources")
+
+    def compileTask = tasks.register("compile_${safeId}", JavaCompile) {
+        dependsOn compilePlatformStubs
+        source = fileTree('src/main/java') {
+            exclude '**/GoogleDriveAddonClient.java'
+            exclude '**/GoogleDriveAddonCommon.java'
+        } + fileTree('src/forge/java')
+        classpath = files(t.ddJar) + files(compilePlatformStubs.flatMap { it.destinationDirectory }) + configurations.mixinDep + configurations.slf4jDep
+        destinationDirectory.set(classesDir)
+        options.release = t.javaVer
+        options.encoding = 'UTF-8'
+    }
+
+    def resTask = tasks.register("resources_${safeId}") {
+        outputs.dir(resDir)
+        doLast {
+            def out = resDir.get().asFile
+            def metaInf = new File(out, 'META-INF')
+            metaInf.mkdirs()
+            new File(out, 'dreamdisplays_gdrive.mixins.json').setText(makeMixinsJson("JAVA_${t.javaVer}"), 'UTF-8')
+            new File(out, 'pack.mcmeta').setText("""{
+  "pack": {
+    "description": "${addonName} resources",
+    "pack_format": ${t.packFormat}
+  }
+}
+""", 'UTF-8')
+            new File(metaInf, 'mods.toml').setText("""modLoader = "javafml"
+loaderVersion = "${t.loaderRange}"
+license = "LGPL-3.0"
+issueTrackerURL = "https://github.com/arnodoelinger/dreamdisplays/issues"
+
+[[mods]]
+modId = "${addonId}"
+version = "${addonVersion}"
+displayName = "${addonName}"
+displayURL = "https://github.com/arnodoelinger/dreamdisplays"
+logoFile = "assets/dreamdisplays_gdrive/icon.png"
+authors = "Elite Engineer"
+description = '''High-performance Google Drive video playback addon for DreamDisplays with multi-resolution quality selection, full timeline scrubbing, and 5-second buffer sync.'''
+
+[[dependencies.${addonId}]]
+modId = "forge"
+mandatory = true
+versionRange = "${t.loaderRange}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${addonId}]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[${t.mc}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${addonId}]]
+modId = "dreamdisplays"
+mandatory = true
+versionRange = "[1.10.9,)"
+ordering = "AFTER"
+side = "BOTH"
+""", 'UTF-8')
+        }
+    }
+
+    def jarTask = tasks.register("jar_${safeId}", Jar) {
+        dependsOn compileTask, resTask
+        from classesDir
+        from resDir
+        from('LICENSE')
+        from('src/main/resources') {
+            include 'assets/**'
+        }
+        destinationDirectory.set(finalBuildsDir)
+        archiveFileName.set("${addonName}-forge-${t.mc}-${addonVersion}.jar")
+        manifest {
+            attributes(
+                'Specification-Title': addonId,
+                'Specification-Vendor': 'Elite Engineer',
+                'Specification-Version': '1',
+                'Implementation-Title': addonName,
+                'Implementation-Version': addonVersion,
+                'MixinConfigs': 'dreamdisplays_gdrive.mixins.json'
+            )
+        }
+    }
+    allPlatformTasks.add(jarTask)
+}
+
+// =========================================================================
+// 3. NEOFORGE BUILDS (5 Minecraft versions: 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3)
+// =========================================================================
+def neoforgeTargets = [
+    [mc: '1.21.1',  neoRange: '[21.1,)',          javaVer: 21, ddJar: 'dreamdisplays-neoforge-1.21.1-1.10.10.jar'],
+    [mc: '1.21.11', neoRange: '[1,)',             javaVer: 21, ddJar: 'dreamdisplays-neoforge-1.21.11-1.10.10.jar'],
+    [mc: '26.1.2',  neoRange: '[26.1.2.0,)',      javaVer: 25, ddJar: 'dreamdisplays-neoforge-26.1.2-1.10.10.jar'],
+    [mc: '26.2',    neoRange: '[26.2.0.0-beta,)', javaVer: 25, ddJar: 'dreamdisplays-neoforge-26.2-1.10.10.jar'],
+    [mc: '26.3',    neoRange: '[26.2.0-alpha.0,)',javaVer: 25, ddJar: 'dreamdisplays-neoforge-26.3-1.10.10.jar'],
+]
+
+neoforgeTargets.each { t ->
+    def safeId = "neoforge_${t.mc.replace('.', '_')}"
+    def classesDir = layout.buildDirectory.dir("platforms/${safeId}/classes")
+    def resDir = layout.buildDirectory.dir("platforms/${safeId}/resources")
+
+    def compileTask = tasks.register("compile_${safeId}", JavaCompile) {
+        dependsOn compilePlatformStubs
+        source = fileTree('src/main/java') {
+            exclude '**/GoogleDriveAddonClient.java'
+            exclude '**/GoogleDriveAddonCommon.java'
+        } + fileTree('src/neoforge/java')
+        classpath = files(t.ddJar) + files(compilePlatformStubs.flatMap { it.destinationDirectory }) + configurations.mixinDep + configurations.slf4jDep
+        destinationDirectory.set(classesDir)
+        options.release = t.javaVer
+        options.encoding = 'UTF-8'
+    }
+
+    def resTask = tasks.register("resources_${safeId}") {
+        outputs.dir(resDir)
+        doLast {
+            def out = resDir.get().asFile
+            def metaInf = new File(out, 'META-INF')
+            metaInf.mkdirs()
+            new File(out, 'dreamdisplays_gdrive.mixins.json').setText(makeMixinsJson("JAVA_${t.javaVer}"), 'UTF-8')
+            new File(metaInf, 'neoforge.mods.toml').setText("""modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "LGPL-3.0"
+issueTrackerURL = "https://github.com/arnodoelinger/dreamdisplays/issues"
+
+[[mods]]
+modId = "${addonId}"
+version = "${addonVersion}"
+displayName = "${addonName}"
+displayURL = "https://github.com/arnodoelinger/dreamdisplays"
+logoFile = "assets/dreamdisplays_gdrive/icon.png"
+authors = "Elite Engineer"
+description = '''High-performance Google Drive video playback addon for DreamDisplays with multi-resolution quality selection, full timeline scrubbing, and 5-second buffer sync.'''
+
+[[mixins]]
+config = "dreamdisplays_gdrive.mixins.json"
+
+[[dependencies.${addonId}]]
+modId = "neoforge"
+type = "required"
+versionRange = "${t.neoRange}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${addonId}]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${t.mc}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${addonId}]]
+modId = "dreamdisplays"
+type = "required"
+versionRange = "[1.10.9,)"
+ordering = "AFTER"
+side = "BOTH"
+""", 'UTF-8')
+        }
+    }
+
+    def jarTask = tasks.register("jar_${safeId}", Jar) {
+        dependsOn compileTask, resTask
+        from classesDir
+        from resDir
+        from('LICENSE')
+        from('src/main/resources') {
+            include 'assets/**'
+        }
+        destinationDirectory.set(finalBuildsDir)
+        archiveFileName.set("${addonName}-neoforge-${t.mc}-${addonVersion}.jar")
+        manifest {
+            attributes(
+                'Specification-Title': addonId,
+                'Specification-Vendor': 'Elite Engineer',
+                'Specification-Version': '1',
+                'Implementation-Title': addonName,
+                'Implementation-Version': addonVersion
+            )
+        }
+    }
+    allPlatformTasks.add(jarTask)
+}
+
+// =========================================================================
+// 4. PAPER / SPIGOT / PURPUR / FOLIA BUILD (Universal MC 1.18 - 26.3)
+// =========================================================================
+def paperClassesDir = layout.buildDirectory.dir('platforms/paper/classes')
+def paperResDir = layout.buildDirectory.dir('platforms/paper/resources')
+
+def compilePaper = tasks.register('compile_paper', JavaCompile) {
+    dependsOn compilePlatformStubs
+    source = fileTree('src/main/java') {
+        include '**/GoogleDriveUrlHelper.java'
+        include '**/MediaContainerProbe.java'
+        include '**/GoogleDriveStreamProxy.java'
+        include '**/GoogleDriveApiClient.java'
+        include '**/GoogleDriveServerAddon.java'
+    } + fileTree('src/paper/java')
+    classpath = files('dreamdisplays-paper-1.10.10.jar') + files(compilePlatformStubs.flatMap { it.destinationDirectory }) + configurations.slf4jDep
+    destinationDirectory.set(paperClassesDir)
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+def resPaper = tasks.register('resources_paper') {
+    outputs.dir(paperResDir)
+    doLast {
+        def out = paperResDir.get().asFile
+        out.mkdirs()
+        new File(out, 'plugin.yml').setText("""name: ${addonName}
+version: '${addonVersion}'
+main: com.dreamdisplays.addon.gdrive.paper.GoogleDrivePaperPlugin
+api-version: '1.18'
+description: 'High-performance Google Drive video playback synchronization addon for DreamDisplays.'
+website: 'https://github.com/arnodoelinger/dreamdisplays'
+authors:
+  - Elite Engineer
+folia-supported: true
+depend: [DreamDisplays]
+""", 'UTF-8')
+        new File(out, 'paper-plugin.yml').setText("""name: ${addonName}
+version: '${addonVersion}'
+main: com.dreamdisplays.addon.gdrive.paper.GoogleDrivePaperPlugin
+api-version: '1.19'
+description: 'High-performance Google Drive video playback synchronization addon for DreamDisplays.'
+website: 'https://github.com/arnodoelinger/dreamdisplays'
+authors:
+  - Elite Engineer
+folia-supported: true
+dependencies:
+  - name: DreamDisplays
+    required: true
+    bootstrap: false
+load-after:
+  - name: DreamDisplays
+    bootstrap: false
+""", 'UTF-8')
+    }
+}
+
+def jarPaper = tasks.register('jar_paper', Jar) {
+    dependsOn compilePaper, resPaper
+    from paperClassesDir
+    from paperResDir
+    from('LICENSE')
+    destinationDirectory.set(finalBuildsDir)
+    archiveFileName.set("${addonName}-paper-1.18-26.3-${addonVersion}.jar")
+    manifest {
+        attributes(
+            'Implementation-Title': addonName,
+            'Implementation-Version': addonVersion
+        )
+    }
+}
+allPlatformTasks.add(jarPaper)
+
+// =========================================================================
+// 5. BUNGEECORD / WATERFALL BUILD (Universal MC 1.18 - 26.3, Zero SLF4J)
+// =========================================================================
+def bungeeClassesDir = layout.buildDirectory.dir('platforms/bungeecord/classes')
+def bungeeResDir = layout.buildDirectory.dir('platforms/bungeecord/resources')
+
+def compileBungee = tasks.register('compile_bungeecord', JavaCompile) {
+    dependsOn compilePlatformStubs
+    source = fileTree('src/main/java') {
+        include '**/GoogleDriveUrlHelper.java'
+        include '**/MediaContainerProbe.java'
+    } + fileTree('src/proxy/java') + fileTree('src/bungeecord/java')
+    classpath = files('dreamdisplays-bungeecord-1.10.10.jar') + files(compilePlatformStubs.flatMap { it.destinationDirectory })
+    destinationDirectory.set(bungeeClassesDir)
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+def resBungee = tasks.register('resources_bungeecord') {
+    outputs.dir(bungeeResDir)
+    doLast {
+        def out = bungeeResDir.get().asFile
+        out.mkdirs()
+        new File(out, 'bungee.yml').setText("""name: ${addonName}
+main: com.dreamdisplays.addon.gdrive.bungeecord.GoogleDriveBungeePlugin
+version: '${addonVersion}'
+author: Elite Engineer
+description: 'Google Drive playback companion addon for DreamDisplays BungeeCord proxy networks.'
+depends:
+  - DreamDisplaysProxy
+""", 'UTF-8')
+    }
+}
+
+def jarBungee = tasks.register('jar_bungeecord', Jar) {
+    dependsOn compileBungee, resBungee
+    from bungeeClassesDir
+    from bungeeResDir
+    from('LICENSE')
+    destinationDirectory.set(finalBuildsDir)
+    archiveFileName.set("${addonName}-bungeecord-1.18-26.3-${addonVersion}.jar")
+    manifest {
+        attributes(
+            'Implementation-Title': addonName,
+            'Implementation-Version': addonVersion
+        )
+    }
+}
+allPlatformTasks.add(jarBungee)
+
+// =========================================================================
+// 6. VELOCITY BUILD (Universal MC 1.18 - 26.3)
+// =========================================================================
+def velocityClassesDir = layout.buildDirectory.dir('platforms/velocity/classes')
+def velocityResDir = layout.buildDirectory.dir('platforms/velocity/resources')
+
+def compileVelocity = tasks.register('compile_velocity', JavaCompile) {
+    dependsOn compilePlatformStubs
+    source = fileTree('src/main/java') {
+        include '**/GoogleDriveUrlHelper.java'
+        include '**/MediaContainerProbe.java'
+    } + fileTree('src/proxy/java') + fileTree('src/velocity/java')
+    classpath = files('dreamdisplays-velocity-1.10.10.jar') + files(compilePlatformStubs.flatMap { it.destinationDirectory }) + configurations.slf4jDep
+    destinationDirectory.set(velocityClassesDir)
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+def resVelocity = tasks.register('resources_velocity') {
+    outputs.dir(velocityResDir)
+    doLast {
+        def out = velocityResDir.get().asFile
+        out.mkdirs()
+        new File(out, 'velocity-plugin.json').setText("""{
+  "id": "dreamdisplays-gdrive-playback-addon",
+  "name": "${addonName}",
+  "version": "${addonVersion}",
+  "description": "Google Drive playback companion addon for DreamDisplays Velocity proxy networks.",
+  "url": "https://github.com/arnodoelinger/dreamdisplays",
+  "authors": [
+    "Elite Engineer"
+  ],
+  "dependencies": [
+    {
+      "id": "dreamdisplays-proxy",
+      "optional": false
+    }
+  ],
+  "main": "com.dreamdisplays.addon.gdrive.velocity.GoogleDriveVelocityPlugin"
+}
+""", 'UTF-8')
+    }
+}
+
+def jarVelocity = tasks.register('jar_velocity', Jar) {
+    dependsOn compileVelocity, resVelocity
+    from velocityClassesDir
+    from velocityResDir
+    from('LICENSE')
+    destinationDirectory.set(finalBuildsDir)
+    archiveFileName.set("${addonName}-velocity-1.18-26.3-${addonVersion}.jar")
+    manifest {
+        attributes(
+            'Implementation-Title': addonName,
+            'Implementation-Version': addonVersion
+        )
+    }
+}
+allPlatformTasks.add(jarVelocity)
+
+tasks.register('buildAllPlatforms') {
+    group = 'build'
+    description = 'Compiles and packages all 19 platform & Minecraft version builds into FinalBuildsFor1.10.0DreamDisplays'
+    dependsOn allPlatformTasks
+}
+
+tasks.named('test') {
+    dependsOn 'buildAllPlatforms'
+}
+
+tasks.named('build') {
+    dependsOn 'buildAllPlatforms'
+}

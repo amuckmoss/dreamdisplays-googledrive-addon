@@ -1,0 +1,24 @@
+# Gradle & build artifacts
+.gradle/
+build/
+out/
+FinalBuildsFor1.10.0DreamDisplays/
+
+# Upstream DreamDisplays JAR dependencies and reference clone (never redistribute in git)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+dreamdisplays-repo/
+
+# Unused upstream build-logic files in gradle/ (keep only gradle/wrapper/)
+gradle/build.gradle.kts
+gradle/settings.gradle.kts
+gradle/libs.versions.toml
+gradle/src/
+
+# IDE & OS files
+.vscode/
+.idea/
+*.iml
+*.log
+.DS_Store
+Thumbs.db

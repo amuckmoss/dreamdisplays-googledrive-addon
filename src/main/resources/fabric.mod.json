@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "dreamdisplays_gdrive",
+  "version": "1.0.1",
+  "name": "DreamDisplays-GDrive-PlayBack-Addon",
+  "description": "High-performance Google Drive video playback addon for DreamDisplays with multi-resolution quality selection, full timeline scrubbing, and 5-second buffer sync.",
+  "authors": [
+    "Elite Engineer"
+  ],
+  "contact": {
+    "homepage": "https://github.com/arnodoelinger/dreamdisplays"
+  },
+  "license": "LGPL-3.0",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.dreamdisplays.addon.gdrive.GoogleDriveAddonClient"
+    ],
+    "main": [
+      "com.dreamdisplays.addon.gdrive.GoogleDriveAddonCommon"
+    ]
+  },
+  "mixins": [
+    "dreamdisplays_gdrive.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15",
+    "minecraft": "1.21.1",
+    "dreamdisplays": ">=1.10.9"
+  },
+  "icon": "assets/dreamdisplays_gdrive/icon.png"
+}

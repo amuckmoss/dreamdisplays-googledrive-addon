@@ -1,0 +1,18 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.dreamdisplays.addon.gdrive.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MediaHostsMixin",
+    "MediaHostGuardMixin"
+  ],
+  "client": [
+    "HwAccelBackendMixin",
+    "FramePacingMixin",
+    "TimelineFollowerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
